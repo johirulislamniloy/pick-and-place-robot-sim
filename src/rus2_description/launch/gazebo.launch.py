@@ -11,6 +11,7 @@ from launch_ros.parameter_descriptions import ParameterValue
 def generate_launch_description():
     pkg = get_package_share_directory('rus2_description')
     xacro_file = os.path.join(pkg, 'urdf', 'robot.urdf.xacro')
+    world_file = os.path.join(pkg, 'worlds', 'test_world.world')
     gazebo_ros = get_package_share_directory('gazebo_ros')
 
     robot_description = ParameterValue(
@@ -18,7 +19,8 @@ def generate_launch_description():
 
     gazebo = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
-            os.path.join(gazebo_ros, 'launch', 'gazebo.launch.py')))
+            os.path.join(gazebo_ros, 'launch', 'gazebo.launch.py')),
+        launch_arguments={'world': world_file}.items())
 
     rsp = Node(
         package='robot_state_publisher',
