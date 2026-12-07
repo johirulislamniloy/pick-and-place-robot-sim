@@ -1,9 +1,9 @@
 import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import Command
+from launch.substitutions import Command, LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
@@ -11,8 +11,12 @@ from launch_ros.parameter_descriptions import ParameterValue
 def generate_launch_description():
     pkg = get_package_share_directory('rus2_description')
     xacro_file = os.path.join(pkg, 'urdf', 'robot.urdf.xacro')
-    world_file = os.path.join(pkg, 'worlds', 'test_world.world')
     gazebo_ros = get_package_share_directory('gazebo_ros')
+
+    world_arg = DeclareLaunchArgument(
+        'world', default_value='room_world.world',
+        description='World file name inside worlds/ folder')
+    world_path = PathJoinSubstitution([pkg, 'worlds', LaunchConfiguration('world')])
 
     robot_description = ParameterValue(
         Command(['xacro ', xacro_file]), value_type=str)
@@ -20,7 +24,7 @@ def generate_launch_description():
     gazebo = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             os.path.join(gazebo_ros, 'launch', 'gazebo.launch.py')),
-        launch_arguments={'world': world_file}.items())
+        launch_arguments={'world': world_path}.items())
 
     rsp = Node(
         package='robot_state_publisher',
@@ -38,4 +42,4 @@ def generate_launch_description():
         output='screen',
     )
 
-    return LaunchDescription([gazebo, rsp, spawn])
+    return LaunchDescription([world_arg, gazebo, rsp, spawn])
