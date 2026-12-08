@@ -1,0 +1,124 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:property name="L1" value="0.22"/>   <!-- upper arm -->
+  <xacro:property name="L2" value="0.20"/>   <!-- forearm -->
+
+  <!-- সাধারণ box link: z-অক্ষ বরাবর oz উচ্চতায় বসানো -->
+  <xacro:macro name="box_link" params="name m sx sy sz oz color">
+    <link name="${name}">
+      <visual>
+        <origin xyz="0 0 ${oz}" rpy="0 0 0"/>
+        <geometry><box size="${sx} ${sy} ${sz}"/></geometry>
+        <material name="${name}_mat"><color rgba="${color}"/></material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 ${oz}" rpy="0 0 0"/>
+        <geometry><box size="${sx} ${sy} ${sz}"/></geometry>
+      </collision>
+      <xacro:box_inertia m="${m}" x="${sx}" y="${sy}" z="${sz}" oz="${oz}"/>
+    </link>
+  </xacro:macro>
+
+  <!-- Arm base: রোবটের ছাদে -->
+  <xacro:box_link name="arm_base_link" m="0.3" sx="0.08" sy="0.08" sz="0.04"
+                  oz="0.02" color="0.3 0.3 0.3 1"/>
+  <joint name="arm_base_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="arm_base_link"/>
+    <origin xyz="0.05 0 0.10" rpy="0 0 0"/>
+  </joint>
+
+  <!-- 1. Shoulder pan (Z অক্ষে ঘোরে) -->
+  <xacro:box_link name="shoulder_link" m="0.15" sx="0.06" sy="0.06" sz="0.05"
+                  oz="0.025" color="0.2 0.6 0.2 1"/>
+  <joint name="shoulder_pan_joint" type="revolute">
+    <parent link="arm_base_link"/>
+    <child link="shoulder_link"/>
+    <origin xyz="0 0 0.04" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-3.14" upper="3.14" effort="5.0" velocity="1.5"/>
+    <dynamics damping="0.5" friction="0.1"/>
+  </joint>
+
+  <!-- 2. Shoulder lift (Y অক্ষে) -->
+  <xacro:box_link name="upper_arm_link" m="0.15" sx="0.04" sy="0.04" sz="${L1}"
+                  oz="${L1/2}" color="0.2 0.6 0.2 1"/>
+  <joint name="shoulder_lift_joint" type="revolute">
+    <parent link="shoulder_link"/>
+    <child link="upper_arm_link"/>
+    <origin xyz="0 0 0.05" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-1.0" upper="2.2" effort="5.0" velocity="1.5"/>
+    <dynamics damping="0.5" friction="0.1"/>
+  </joint>
+
+  <!-- 3. Elbow (Y অক্ষে) -->
+  <xacro:box_link name="forearm_link" m="0.12" sx="0.035" sy="0.035" sz="${L2}"
+                  oz="${L2/2}" color="0.2 0.6 0.2 1"/>
+  <joint name="elbow_joint" type="revolute">
+    <parent link="upper_arm_link"/>
+    <child link="forearm_link"/>
+    <origin xyz="0 0 ${L1}" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-2.9" upper="2.9" effort="4.0" velocity="1.5"/>
+    <dynamics damping="0.5" friction="0.1"/>
+  </joint>
+
+  <!-- 4. Wrist (Y অক্ষে) -->
+  <xacro:box_link name="wrist_link" m="0.05" sx="0.04" sy="0.05" sz="0.04"
+                  oz="0.02" color="0.3 0.3 0.3 1"/>
+  <joint name="wrist_joint" type="revolute">
+    <parent link="forearm_link"/>
+    <child link="wrist_link"/>
+    <origin xyz="0 0 ${L2}" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-2.2" upper="2.2" effort="3.0" velocity="2.0"/>
+    <dynamics damping="0.3" friction="0.05"/>
+  </joint>
+
+  <!-- Gripper palm -->
+  <xacro:box_link name="gripper_base_link" m="0.08" sx="0.03" sy="0.15" sz="0.03"
+                  oz="0.015" color="0.1 0.1 0.1 1"/>
+  <joint name="gripper_base_joint" type="fixed">
+    <parent link="wrist_link"/>
+    <child link="gripper_base_link"/>
+    <origin xyz="0 0 0.04" rpy="0 0 0"/>
+  </joint>
+
+  <!-- আঙুল (prismatic: সোজা সরে) -->
+  <xacro:macro name="finger" params="name y_pos axis_y">
+    <xacro:box_link name="${name}_finger_link" m="0.03" sx="0.02" sy="0.01"
+                    sz="0.07" oz="0.035" color="0.1 0.1 0.1 1"/>
+    <joint name="${name}_finger_joint" type="prismatic">
+      <parent link="gripper_base_link"/>
+      <child link="${name}_finger_link"/>
+      <origin xyz="0 ${y_pos} 0.03" rpy="0 0 0"/>
+      <axis xyz="0 ${axis_y} 0"/>
+      <limit lower="0.0" upper="0.05" effort="10.0" velocity="0.1"/>
+      <dynamics damping="0.5" friction="0.1"/>
+    </joint>
+  </xacro:macro>
+
+  <xacro:finger name="left"  y_pos="0.075"  axis_y="-1"/>
+  <xacro:finger name="right" y_pos="-0.075" axis_y="1"/>
+
+  <!-- Tool Center Point -->
+  <link name="gripper_tcp_link"/>
+  <joint name="gripper_tcp_joint" type="fixed">
+    <parent link="gripper_base_link"/>
+    <child link="gripper_tcp_link"/>
+    <origin xyz="0 0 0.075" rpy="0 0 0"/>
+  </joint>
+
+  <!-- Gazebo রং (লাল/নীল এড়ানো হয়েছে, detector যেন ভুল না করে) -->
+  <gazebo reference="shoulder_link"><material>Gazebo/Green</material></gazebo>
+  <gazebo reference="upper_arm_link"><material>Gazebo/Green</material></gazebo>
+  <gazebo reference="forearm_link"><material>Gazebo/Green</material></gazebo>
+  <gazebo reference="arm_base_link"><material>Gazebo/DarkGrey</material></gazebo>
+  <gazebo reference="wrist_link"><material>Gazebo/DarkGrey</material></gazebo>
+  <gazebo reference="gripper_base_link"><material>Gazebo/Black</material></gazebo>
+  <gazebo reference="left_finger_link"><material>Gazebo/Black</material></gazebo>
+  <gazebo reference="right_finger_link"><material>Gazebo/Black</material></gazebo>
+
+</robot>
