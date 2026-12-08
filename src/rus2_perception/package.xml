@@ -4,7 +4,7 @@
   <name>rus2_perception</name>
   <version>0.0.0</version>
   <description>TODO: Package description</description>
-  <maintainer email="johirulislamniloy1@gmail..com">ubuntu</maintainer>
+  <maintainer email="johirulislamniloy1@gmail.com">ubuntu</maintainer>
   <license>TODO: License declaration</license>
 
   <depend>rclpy</depend>
@@ -12,6 +12,8 @@
   <depend>geometry_msgs</depend>
   <depend>cv_bridge</depend>
   <depend>tf2_ros</depend>
+  <depend>python3-opencv</depend>
+  <depend>python3-numpy</depend>
 
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>
