@@ -1,7 +1,9 @@
 import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription,
+                            RegisterEventHandler)
+from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import Command, LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
@@ -42,4 +44,24 @@ def generate_launch_description():
         output='screen',
     )
 
-    return LaunchDescription([world_arg, gazebo, rsp, spawn])
+    def spawner(name):
+        return Node(
+            package='controller_manager',
+            executable='spawner',
+            arguments=[name,
+                       '--controller-manager', '/controller_manager',
+                       '--controller-manager-timeout', '60'],
+            output='screen',
+        )
+
+    jsb = spawner('joint_state_broadcaster')
+    arm = spawner('arm_controller')
+    gripper = spawner('gripper_controller')
+
+    after_spawn = RegisterEventHandler(
+        OnProcessExit(target_action=spawn, on_exit=[jsb]))
+    after_jsb = RegisterEventHandler(
+        OnProcessExit(target_action=jsb, on_exit=[arm, gripper]))
+
+    return LaunchDescription([world_arg, gazebo, rsp, spawn,
+                              after_spawn, after_jsb])

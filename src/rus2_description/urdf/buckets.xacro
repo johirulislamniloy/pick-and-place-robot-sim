@@ -4,7 +4,7 @@
   <material name="bucket_red"><color rgba="0.8 0.1 0.1 1"/></material>
   <material name="bucket_blue"><color rgba="0.1 0.2 0.8 1"/></material>
 
-  <!-- ঝুড়ির একটা দেয়াল বা মেঝে (visual + collision) -->
+  
   <xacro:macro name="bucket_part" params="x y z sx sy sz mat">
     <visual>
       <origin xyz="${x} ${y} ${z}" rpy="0 0 0"/>
@@ -19,12 +19,12 @@
 
   <xacro:macro name="bucket" params="name y_pos mat">
     <link name="${name}_bucket_link">
-      <!-- মেঝে -->
+      
       <xacro:bucket_part x="0" y="0" z="0.005" sx="0.16" sy="0.16" sz="0.01" mat="${mat}"/>
-      <!-- সামনে ও পেছনের দেয়াল -->
+      
       <xacro:bucket_part x="0.075" y="0" z="0.05" sx="0.01" sy="0.16" sz="0.08" mat="${mat}"/>
       <xacro:bucket_part x="-0.075" y="0" z="0.05" sx="0.01" sy="0.16" sz="0.08" mat="${mat}"/>
-      <!-- ডান ও বাম দেয়াল -->
+      
       <xacro:bucket_part x="0" y="0.075" z="0.05" sx="0.14" sy="0.01" sz="0.08" mat="${mat}"/>
       <xacro:bucket_part x="0" y="-0.075" z="0.05" sx="0.14" sy="0.01" sz="0.08" mat="${mat}"/>
       <xacro:box_inertia m="0.3" x="0.16" y="0.16" z="0.09" oz="0.045"/>
@@ -36,7 +36,7 @@
     </joint>
   </xacro:macro>
 
-  <!-- ROS-এ +Y = বাম, -Y = ডান -->
+  
   <xacro:bucket name="right" y_pos="-0.11" mat="bucket_red"/>
   <xacro:bucket name="left"  y_pos="0.11"  mat="bucket_blue"/>
 
