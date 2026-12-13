@@ -38,7 +38,7 @@
     <origin xyz="0 0 0.04" rpy="0 0 0"/>
     <axis xyz="0 0 1"/>
     <limit lower="-3.14" upper="3.14" effort="5.0" velocity="1.5"/>
-    <dynamics damping="0.5" friction="0.1"/>
+    <dynamics damping="0.1" friction="0.02"/>
   </joint>
 
   
@@ -50,7 +50,7 @@
     <origin xyz="0 0 0.05" rpy="0 0 0"/>
     <axis xyz="0 1 0"/>
     <limit lower="-1.0" upper="2.2" effort="5.0" velocity="1.5"/>
-    <dynamics damping="0.5" friction="0.1"/>
+    <dynamics damping="0.1" friction="0.02"/>
   </joint>
 
   
@@ -62,7 +62,7 @@
     <origin xyz="0 0 ${L1}" rpy="0 0 0"/>
     <axis xyz="0 1 0"/>
     <limit lower="-2.9" upper="2.9" effort="4.0" velocity="1.5"/>
-    <dynamics damping="0.5" friction="0.1"/>
+    <dynamics damping="0.1" friction="0.02"/>
   </joint>
 
   
@@ -74,7 +74,7 @@
     <origin xyz="0 0 ${L2}" rpy="0 0 0"/>
     <axis xyz="0 1 0"/>
     <limit lower="-2.2" upper="2.2" effort="3.0" velocity="2.0"/>
-    <dynamics damping="0.3" friction="0.05"/>
+    <dynamics damping="0.02" friction="0.005"/>
   </joint>
 
   

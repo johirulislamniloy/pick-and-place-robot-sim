@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import math
 import sys
+import time
 
 import rclpy
 from rclpy.node import Node
@@ -107,6 +108,41 @@ class BoxTool(Node):
               f'height={dz:+.3f}  rot={rot:+.1f} deg')
         print(f'fingers      : left={left}  right={right}')
 
+    def watch(self, name, seconds):
+        latest = {}
+
+        def cb(msg):
+            if 'left_finger_joint' in msg.name:
+                for n, v in zip(msg.name, msg.position):
+                    latest[n] = v
+
+        self.create_subscription(JointState, '/joint_states', cb, 10)
+        print('  t(s)  box_z  forward lateral  height   left    right')
+        t0 = time.time()
+        next_t = 0.0
+        while time.time() - t0 < seconds:
+            rclpy.spin_once(self, timeout_sec=0.05)
+            t = time.time() - t0
+            if t < next_t:
+                continue
+            next_t += 0.5
+            robot = self.get_pose('rus2_robot')
+            box = self.get_pose(name)
+            yaw = yaw_of(robot.orientation)
+            tcp = self.tcp_in_footprint()
+            c, s_ = math.cos(yaw), math.sin(yaw)
+            dx = box.position.x - robot.position.x
+            dy = box.position.y - robot.position.y
+            rel_x = c * dx + s_ * dy
+            rel_y = -s_ * dx + c * dy
+            fwd = rel_x - tcp.x
+            lat = rel_y - tcp.y
+            dz = box.position.z - (robot.position.z + tcp.z)
+            left = latest.get('left_finger_joint', float('nan'))
+            right = latest.get('right_finger_joint', float('nan'))
+            print(f'{t:6.1f} {box.position.z:6.3f} {fwd:+8.3f} {lat:+7.3f} '
+                  f'{dz:+8.3f} {left:7.4f} {right:7.4f}')
+
 
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else 'where'
@@ -120,6 +156,9 @@ def main():
             return
         if mode == 'place':
             node.place(name)
+        elif mode == 'watch':
+            secs = float(sys.argv[3]) if len(sys.argv) > 3 else 30.0
+            node.watch(name, secs)
         else:
             node.where(name)
     finally:

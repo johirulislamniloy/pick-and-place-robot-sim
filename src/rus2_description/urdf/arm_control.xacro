@@ -8,36 +8,28 @@
 
     
     <joint name="shoulder_pan_joint">
-      <command_interface name="position">
-        <param name="initial_value">0.0</param>
-      </command_interface>
+      <command_interface name="effort"/>
       <state_interface name="position">
         <param name="initial_value">0.0</param>
       </state_interface>
       <state_interface name="velocity"/>
     </joint>
     <joint name="shoulder_lift_joint">
-      <command_interface name="position">
-        <param name="initial_value">1.57</param>
-      </command_interface>
+      <command_interface name="effort"/>
       <state_interface name="position">
         <param name="initial_value">1.57</param>
       </state_interface>
       <state_interface name="velocity"/>
     </joint>
     <joint name="elbow_joint">
-      <command_interface name="position">
-        <param name="initial_value">-2.8</param>
-      </command_interface>
+      <command_interface name="effort"/>
       <state_interface name="position">
         <param name="initial_value">-2.8</param>
       </state_interface>
       <state_interface name="velocity"/>
     </joint>
     <joint name="wrist_joint">
-      <command_interface name="position">
-        <param name="initial_value">-2.0</param>
-      </command_interface>
+      <command_interface name="effort"/>
       <state_interface name="position">
         <param name="initial_value">-2.0</param>
       </state_interface>
@@ -47,6 +39,7 @@
     
     <joint name="left_finger_joint">
       <command_interface name="effort"/>
+      <state_interface name="effort"/>
       <state_interface name="position">
         <param name="initial_value">0.0</param>
       </state_interface>
@@ -54,6 +47,7 @@
     </joint>
     <joint name="right_finger_joint">
       <command_interface name="effort"/>
+      <state_interface name="effort"/>
       <state_interface name="position">
         <param name="initial_value">0.0</param>
       </state_interface>
@@ -72,10 +66,66 @@
   <gazebo reference="left_finger_link">
     <mu1>5.0</mu1>
     <mu2>5.0</mu2>
+    <kp>100000</kp>
+    <kd>100</kd>
+    <maxVel>0.01</maxVel>
+    <minDepth>0.001</minDepth>
   </gazebo>
   <gazebo reference="right_finger_link">
     <mu1>5.0</mu1>
     <mu2>5.0</mu2>
+    <kp>100000</kp>
+    <kd>100</kd>
+    <maxVel>0.01</maxVel>
+    <minDepth>0.001</minDepth>
   </gazebo>
+
+  <!-- Diagnostic contact sensors on both fingers. They publish the real
+       contact wrench on /finger_left/bumper_states and
+       /finger_right/bumper_states so we can separate normal force from
+       tangential (friction) force. Remove once grasping is verified. -->
+  <gazebo reference="left_finger_link">
+    <sensor name="left_finger_contact" type="contact">
+      <always_on>true</always_on>
+      <update_rate>250</update_rate>
+      <contact>
+        <collision>left_finger_link_collision</collision>
+      </contact>
+      <plugin name="left_finger_bumper" filename="libgazebo_ros_bumper.so">
+        <ros>
+          <namespace>/finger_left</namespace>
+        </ros>
+        <frame_name>left_finger_link</frame_name>
+      </plugin>
+    </sensor>
+  </gazebo>
+  <gazebo reference="right_finger_link">
+    <sensor name="right_finger_contact" type="contact">
+      <always_on>true</always_on>
+      <update_rate>250</update_rate>
+      <contact>
+        <collision>right_finger_link_collision</collision>
+      </contact>
+      <plugin name="right_finger_bumper" filename="libgazebo_ros_bumper.so">
+        <ros>
+          <namespace>/finger_right</namespace>
+        </ros>
+        <frame_name>right_finger_link</frame_name>
+      </plugin>
+    </sensor>
+  </gazebo>
+
+  <gazebo reference="shoulder_link"><gravity>false</gravity></gazebo>
+  <gazebo reference="upper_arm_link"><gravity>false</gravity></gazebo>
+  <gazebo reference="forearm_link"><gravity>false</gravity></gazebo>
+  <gazebo reference="wrist_link"><gravity>false</gravity></gazebo>
+  <gazebo reference="gripper_base_link"><gravity>false</gravity></gazebo>
+  <!-- The fingers are the only moving distal mass. If their gravity stays on,
+       they load the shoulder/elbow with a constant torque and the low-gain
+       effort PIDs settle ~0.03-0.04 rad away from the target. Keep the whole
+       arm chain consistent, gravity off for the fingers too. The grasped
+       object still has normal gravity. -->
+  <gazebo reference="left_finger_link"><gravity>false</gravity></gazebo>
+  <gazebo reference="right_finger_link"><gravity>false</gravity></gazebo>
 
 </robot>
