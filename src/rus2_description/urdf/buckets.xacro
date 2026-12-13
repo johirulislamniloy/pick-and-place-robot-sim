@@ -20,14 +20,14 @@
   <xacro:macro name="bucket" params="name y_pos mat">
     <link name="${name}_bucket_link">
       
-      <xacro:bucket_part x="0" y="0" z="0.005" sx="0.16" sy="0.16" sz="0.01" mat="${mat}"/>
+      <xacro:bucket_part x="0" y="0" z="0.005" sx="0.19" sy="0.19" sz="0.01" mat="${mat}"/>
       
-      <xacro:bucket_part x="0.075" y="0" z="0.05" sx="0.01" sy="0.16" sz="0.08" mat="${mat}"/>
-      <xacro:bucket_part x="-0.075" y="0" z="0.05" sx="0.01" sy="0.16" sz="0.08" mat="${mat}"/>
+      <xacro:bucket_part x="0.09" y="0" z="0.05" sx="0.01" sy="0.19" sz="0.08" mat="${mat}"/>
+      <xacro:bucket_part x="-0.09" y="0" z="0.05" sx="0.01" sy="0.19" sz="0.08" mat="${mat}"/>
       
-      <xacro:bucket_part x="0" y="0.075" z="0.05" sx="0.14" sy="0.01" sz="0.08" mat="${mat}"/>
-      <xacro:bucket_part x="0" y="-0.075" z="0.05" sx="0.14" sy="0.01" sz="0.08" mat="${mat}"/>
-      <xacro:box_inertia m="0.3" x="0.16" y="0.16" z="0.09" oz="0.045"/>
+      <xacro:bucket_part x="0" y="0.09" z="0.05" sx="0.17" sy="0.01" sz="0.08" mat="${mat}"/>
+      <xacro:bucket_part x="0" y="-0.09" z="0.05" sx="0.17" sy="0.01" sz="0.08" mat="${mat}"/>
+      <xacro:box_inertia m="0.3" x="0.19" y="0.19" z="0.09" oz="0.045"/>
     </link>
     <joint name="${name}_bucket_joint" type="fixed">
       <parent link="base_link"/>
