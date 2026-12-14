@@ -33,11 +33,14 @@ class ColorDetector(Node):
 
         self.declare_parameter('target_frame', 'map')
         self.declare_parameter('object_height', 0.1)
+        self.declare_parameter('floor_z', 0.0)
         self.declare_parameter('min_area', 60.0)
         self.declare_parameter('max_range', 4.0)
 
         self.target_frame = self.get_parameter('target_frame').value
-        self.plane_z = self.get_parameter('object_height').value / 2.0
+        self.object_height = self.get_parameter('object_height').value
+        self.plane_z = self.object_height / 2.0
+        self.floor_z = self.get_parameter('floor_z').value
         self.min_area = self.get_parameter('min_area').value
         self.max_range = self.get_parameter('max_range').value
 
@@ -95,7 +98,10 @@ class ColorDetector(Node):
             x, y, w, h = cv2.boundingRect(best)
             cv2.rectangle(frame, (x, y), (x + w, y + h), DRAW_COLORS[color], 2)
 
-            point = self.pixel_to_target(u, v, msg.header)
+            # Locate the box by its front-bottom edge on the floor (stable
+            # at close range), falling back to the centroid-on-plane method.
+            point = self.pixel_to_target(
+                u, v, x + w / 2.0, y + h, msg.header)
             if point is None:
                 continue
 
@@ -114,7 +120,7 @@ class ColorDetector(Node):
 
         self.debug_pub.publish(self.bridge.cv2_to_imgmsg(frame, 'bgr8'))
 
-    def pixel_to_target(self, u, v, header):
+    def pixel_to_target(self, u, v, ub, vb, header):
         tf = None
         for stamp in (Time.from_msg(header.stamp), Time()):
             try:
@@ -130,18 +136,36 @@ class ColorDetector(Node):
             return None
 
         fx, fy, cx, cy = self.K[0], self.K[4], self.K[2], self.K[5]
-        ray_cam = np.array([(u - cx) / fx, (v - cy) / fy, 1.0])
 
         t = tf.transform.translation
         origin = np.array([t.x, t.y, t.z])
-        direction = quat_to_rot(tf.transform.rotation) @ ray_cam
+        rot = quat_to_rot(tf.transform.rotation)
 
+        # Method B: project the blob's bottom-centre onto the floor, then step
+        # half the box depth away from the camera to reach the box centre.
+        # This is view-stable and accurate at close range (grasp distance).
+        ray_b = rot @ np.array([(ub - cx) / fx, (vb - cy) / fy, 1.0])
+        if ray_b[2] < -1e-6:
+            s = (self.floor_z - origin[2]) / ray_b[2]
+            if s > 0:
+                edge = origin + s * ray_b
+                hor = np.array([edge[0] - origin[0], edge[1] - origin[1], 0.0])
+                nrm = np.hypot(hor[0], hor[1])
+                if nrm > 1e-6:
+                    centre = edge + (self.object_height / 2.0) * hor / nrm
+                    centre[2] = self.plane_z
+                    if np.hypot(centre[0] - origin[0],
+                                centre[1] - origin[1]) <= self.max_range:
+                        return centre
+
+        # Method A (fallback): centroid ray onto the z=plane_z plane.
+        ray_cam = np.array([(u - cx) / fx, (v - cy) / fy, 1.0])
+        direction = rot @ ray_cam
         if direction[2] >= -1e-6:
             return None
         s = (self.plane_z - origin[2]) / direction[2]
         if s <= 0:
             return None
-
         point = origin + s * direction
         if np.hypot(point[0] - origin[0], point[1] - origin[1]) > self.max_range:
             return None
