@@ -71,6 +71,9 @@
       <child link="${name}_wheel"/>
       <origin xyz="-0.05 ${y_pos} 0" rpy="0 0 0"/>
       <axis xyz="0 1 0"/>
+      <!-- No dynamics element here on purpose. Gazebo maps a joint's ODE
+           friction onto the drive motor's max force, so any value silently
+           caps the diff-drive torque and the base can stall under load. -->
     </joint>
     <gazebo reference="${name}_wheel">
       <mu1>1.0</mu1>
@@ -99,8 +102,11 @@
     <origin xyz="0.15 0 0" rpy="0 0 0"/>
   </joint>
   <gazebo reference="caster_link">
-    <mu1>0.0</mu1>
-    <mu2>0.0</mu2>
+    <!-- The caster is a fixed (non-swivelling) sphere, so it always slides.
+         A light friction turns it into a mild drag brake against residual
+         creep. Kept low so in-place turns still skid freely. -->
+    <mu1>0.2</mu1>
+    <mu2>0.2</mu2>
     <material>Gazebo/White</material>
   </gazebo>
 
@@ -152,7 +158,11 @@
           </horizontal>
         </scan>
         <range>
-          <min>0.12</min>
+          <!-- 0.35 m minimum. The folded gripper sits 0.21-0.26 m in front of
+               the lidar; Gazebo masks ranges <= min to -inf, so this hides the
+               robot's own arm from SLAM and the costmaps without hiding any
+               real obstacle (anything closer is already a collision). -->
+          <min>0.35</min>
           <max>6.0</max>
           <resolution>0.01</resolution>
         </range>
@@ -237,6 +247,12 @@
   </gazebo>
 
   
+  <gazebo>
+    <!-- Mobile base must always answer velocity commands, even after being
+         stationary long enough for Gazebo to auto-disable a model. -->
+    <allow_auto_disable>false</allow_auto_disable>
+  </gazebo>
+
   <gazebo>
     <plugin name="joint_state" filename="libgazebo_ros_joint_state_publisher.so">
       <update_rate>30</update_rate>

@@ -29,7 +29,9 @@ from rclpy.time import Time
 from rclpy.duration import Duration
 
 from action_msgs.msg import GoalStatus
+from builtin_interfaces.msg import Duration as MsgDuration
 from control_msgs.action import FollowJointTrajectory
+from control_msgs.msg import JointTrajectoryControllerState, JointTolerance
 from geometry_msgs.msg import Twist, PoseStamped
 from nav2_msgs.action import NavigateToPose
 from nav2_msgs.srv import ClearEntireCostmap
@@ -121,6 +123,7 @@ class MissionNode(Node):
         self.scanning = False
         self.joints = {}
         self.odom = None              # (x, y, yaw, wall_time)
+        self.odom_twist = None        # (vx, vy, wz) from /odom
         self.tf = Buffer()
         self.tf_listener = TransformListener(self.tf, self)
 
@@ -132,6 +135,18 @@ class MissionNode(Node):
         self.create_subscription(Odometry, '/odom', self._on_odom, 50)
 
         self.cmd = self.create_publisher(Twist, '/cmd_vel_nav', 10)
+        # Direct wheel-topic publisher for a definitive parking brake.  The
+        # Nav2 velocity smoother stops publishing after its velocity_timeout,
+        # so the diff-drive plugin can keep the last (tiny) smoothed command
+        # latched; a zero straight on /cmd_vel clears it.
+        self.cmd_direct = self.create_publisher(Twist, '/cmd_vel', 10)
+        self.ctrl = {}                # 'arm'/'grip' -> controller state msg
+        self.create_subscription(
+            JointTrajectoryControllerState, '/arm_controller/controller_state',
+            lambda m: self.ctrl.__setitem__('arm', m), 20)
+        self.create_subscription(
+            JointTrajectoryControllerState, '/gripper_controller/controller_state',
+            lambda m: self.ctrl.__setitem__('grip', m), 20)
         self.nav = ActionClient(self, NavigateToPose, '/navigate_to_pose')
         self.arm = ActionClient(
             self, FollowJointTrajectory, '/arm_controller/follow_joint_trajectory')
@@ -163,6 +178,8 @@ class MissionNode(Node):
         yaw = math.atan2(2 * (q.w * q.z + q.x * q.y),
                          1 - 2 * (q.y * q.y + q.z * q.z))
         self.odom = (p.x, p.y, yaw, time.time())
+        t = msg.twist.twist
+        self.odom_twist = (t.linear.x, t.linear.y, t.angular.z)
 
     # ---- primitives -------------------------------------------------------
     def spin_for(self, secs):
@@ -236,21 +253,65 @@ class MissionNode(Node):
         c, s = math.cos(-b[3]), math.sin(-b[3])
         return (dx * c - dy * s, dx * s + dy * c, g[2])
 
+    def _publish_for(self, pub, tw, secs, hz=20.0):
+        """Publish a Twist at a bounded rate for `secs` wall seconds.
+
+        Pacing matters: SingleThreadedExecutor.spin_once() returns immediately
+        whenever any callback is pending, so an unpaced publish/spin loop runs
+        at thousands of Hz.  Flooding /cmd_vel or /cmd_vel_nav at that rate
+        wedges the diff-drive velocity handling in Gazebo.  Keep the stream at
+        a steady 20 Hz (the smoother's own rate) and keep spinning for the
+        whole interval so incoming odom/detection callbacks are serviced.
+        """
+        period = 1.0 / hz
+        end = time.time() + secs
+        while True:
+            now = time.time()
+            if now >= end:
+                break
+            pub.publish(tw)
+            nxt = min(end, now + period)
+            while time.time() < nxt:
+                self._ex.spin_once(timeout_sec=0.01)
+
     def drive(self, lin, ang, secs):
         tw = Twist()
-        tw.linear.x = lin
-        tw.angular.z = ang
-        end = time.time() + secs
-        while time.time() < end:
-            self.cmd.publish(tw)
-            self._ex.spin_once(timeout_sec=0.02)
+        tw.linear.x = float(lin)
+        tw.angular.z = float(ang)
+        self._publish_for(self.cmd, tw, secs)
 
     def stop(self):
-        for _ in range(6):
-            self.cmd.publish(Twist())
-            self._ex.spin_once(timeout_sec=0.02)
+        """Request zero velocity at a bounded rate, then latch a brief zero on
+        the wheel topic (/cmd_vel) so any residual smoother ramp is released."""
+        self._publish_for(self.cmd, Twist(), 0.20)
+        self._publish_for(self.cmd_direct, Twist(), 0.35)
+        self.spin_for(0.10)
 
-    def send_traj(self, client, names, pos, secs):
+    def halt_base(self, timeout=8.0):
+        """Definitive park: hold a hard zero on /cmd_vel until /odom reports
+        rest (guards against the smoother latching a last tiny command)."""
+        self.stop()
+        self.spin_for(0.3)
+        t0 = time.time()
+        still = 0
+        last_pub = 0.0
+        while time.time() - t0 < timeout:
+            now = time.time()
+            if now - last_pub >= 0.05:
+                last_pub = now
+                self.cmd_direct.publish(Twist())
+            self._ex.spin_once(timeout_sec=0.01)
+            tw = self.odom_twist
+            if tw is not None and (abs(tw[0]) < 0.002 and abs(tw[1]) < 0.002
+                                   and abs(tw[2]) < 0.01):
+                still += 1
+                if still >= 10:
+                    break
+            else:
+                still = 0
+        self.get_logger().info(f'BASE parked; odom twist={self.odom_twist}')
+
+    def send_traj(self, client, names, pos, secs, goal_tol=None, goal_time=None):
         if pos is None:
             self.get_logger().error('IK returned None; aborting motion')
             return False
@@ -261,6 +322,20 @@ class MissionNode(Node):
         pt.positions = [float(x) for x in pos]
         pt.time_from_start.sec = int(secs)
         g.trajectory.points = [pt]
+        # Explicit tolerances make physical contact/load errors count as
+        # success instead of an abort: the gripper cannot reach its closing
+        # target through a rigid box, and the loaded arm settles a few
+        # milliradians off target.
+        if goal_time is not None:
+            gt = float(goal_time)
+            g.goal_time_tolerance = MsgDuration(
+                sec=int(gt), nanosec=int((gt - int(gt)) * 1e9))
+        if goal_tol is not None:
+            for nm in names:
+                jt = JointTolerance()
+                jt.name = nm
+                jt.position = float(goal_tol)
+                g.goal_tolerance.append(jt)
         f = client.send_goal_async(g)
         self._wait(f, 10.0)
         gh = f.result()
@@ -272,17 +347,23 @@ class MissionNode(Node):
         if res.done():
             st = res.result().status
             if st != GoalStatus.STATUS_SUCCEEDED:
-                # Gripper goals routinely "abort" when the fingers contact a
-                # rigid box and cannot reach the target; that is expected.
+                key = 'arm' if client is self.arm else 'grip'
+                cm = self.ctrl.get(key)
+                err = None
+                if cm is not None and len(cm.error.positions) == len(names):
+                    err = [round(e, 4) for e in cm.error.positions]
+                act = [round(self.joints.get(n, 0.0), 4) for n in names]
                 self.get_logger().warn(
-                    f'{names[0]}.. trajectory status={st} (not SUCCEEDED)')
+                    f'{names[0]}.. trajectory status={st} '
+                    f'target={[round(x, 3) for x in pos]} actual={act} '
+                    f'ctrl_err={err}')
         return True
 
-    def send_arm(self, pos, secs=5):
-        return self.send_traj(self.arm, ARM, pos, secs)
+    def send_arm(self, pos, secs=5, goal_tol=0.03, goal_time=3.0):
+        return self.send_traj(self.arm, ARM, pos, secs, goal_tol, goal_time)
 
-    def send_grip(self, pos, secs=2):
-        return self.send_traj(self.grip, GRIP, pos, secs)
+    def send_grip(self, pos, secs=2, goal_tol=None, goal_time=None):
+        return self.send_traj(self.grip, GRIP, pos, secs, goal_tol, goal_time)
 
     def clear_costmaps(self):
         """Ask Nav2 to drop accumulated obstacle marks (e.g. lidar self-returns
@@ -431,17 +512,32 @@ class MissionNode(Node):
         along the chosen world axis.
         """
         t0 = time.time()
+        last_log = 0.0
+        n_cmd = 0
+        last_bp = None
+        last_err = None
+        converged = False
         while time.time() - t0 < timeout:
             bp = self.base_pose()
             if bp is None:
                 self.spin_for(0.05)
                 continue
+            last_bp = bp
             dx, dy = tx - bp[0], ty - bp[1]
             dist = math.hypot(dx, dy)
             if dist < tol:
+                converged = True
                 break
             hdg = math.atan2(dy, dx)
             err = wrap(hdg - bp[2])
+            last_err = err
+            n_cmd += 1
+            if time.time() - last_log > 5.0:
+                last_log = time.time()
+                self.get_logger().info(
+                    f'GOTO step: want=({tx:+.2f},{ty:+.2f}) '
+                    f'cur=({bp[0]:+.2f},{bp[1]:+.2f},{bp[2]:+.2f}) '
+                    f'dist={dist:.3f} err={err:+.2f} cmds={n_cmd}')
             if abs(err) > 0.5:
                 self.drive(0.0, max(-0.5, min(0.5, 1.2 * err)), 0.12)
             else:
@@ -449,6 +545,14 @@ class MissionNode(Node):
                 if abs(lin) < 0.03:
                     lin = math.copysign(0.03, lin)
                 self.drive(lin, max(-0.5, min(0.5, 1.5 * err)), 0.12)
+        if not converged:
+            self.get_logger().warn(
+                f'GOTO timeout want=({tx:+.2f},{ty:+.2f}) '
+                f'last=({last_bp[0]:+.2f},{last_bp[1]:+.2f},{last_bp[2]:+.2f}) '
+                f'last_err={last_err:+.2f} cmds={n_cmd}'
+                if last_bp is not None else
+                f'GOTO timeout want=({tx:+.2f},{ty:+.2f}) no base pose '
+                f'cmds={n_cmd}')
         self.stop()
         self.spin_for(0.2)
         self.rotate_to_heading(tyaw)
@@ -580,7 +684,7 @@ class MissionNode(Node):
         self.spin_for(0.4)
         self.send_arm(gpose, 4)
         self.spin_for(0.5)
-        self.send_grip([CLOSE, CLOSE], 2)
+        self.send_grip([CLOSE, CLOSE], 2, goal_tol=0.02, goal_time=2.0)
         self.spin_for(1.0)
         self.get_logger().info(
             f'GRASP({color}) fingers L={self.joints.get("left_finger_joint", 0):.3f} '
@@ -698,6 +802,7 @@ class MissionNode(Node):
             self.verify_placed(color)
             done.append(color)
         self.can_home()
+        self.halt_base()
         self.get_logger().info(f'MISSION DONE; sorted: {done}')
 
     def can_home(self):
@@ -717,7 +822,10 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
-        node.stop()
+        try:
+            node.halt_base(timeout=4.0)
+        except Exception:
+            pass
         ex.shutdown()
         node.destroy_node()
         rclpy.shutdown()
