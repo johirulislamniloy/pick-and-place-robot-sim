@@ -24,6 +24,7 @@ setup(
     entry_points={
         'console_scripts': [
             'mission_node = rus2_mission.mission_node:main',
+            'gps_mission_node = rus2_mission.gps_mission_node:main',
         ],
     },
 )

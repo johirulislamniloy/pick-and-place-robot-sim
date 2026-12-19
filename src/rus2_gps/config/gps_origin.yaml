@@ -1,0 +1,50 @@
+# GPS datum config for navsat_transform_node (ROS 2 Humble).
+#
+# This datum MUST match the <spherical_coordinates> block in the
+# georeferenced world (currently src/rus2_description/worlds/gps_test_world.world):
+#   latitude_deg  23.8103000
+#   longitude_deg 90.4125000
+#   elevation     0
+#
+# Local-cartesian mode is used because the mission area is only tens of
+# metres: it is a WGS84 local tangent plane at the datum, so there is no UTM
+# zone or meridian-convergence bookkeeping.  map +x = East, map +y = North.
+navsat_transform_node:
+  ros__parameters:
+    use_sim_time: true
+    # The node's only job here is the /fromLL conversion; /odometry/gps and
+    # gps/filtered are not consumed by the mission.  Keep the timer slow and
+    # never block it waiting on TF: navsat_transform_node runs on a
+    # single-threaded executor, and a blocking lookupTransform (up to
+    # transform_timeout seconds) in the timer callback can starve /fromLL
+    # service responses for many seconds under a low Gazebo real-time factor.
+    frequency: 1.0
+    delay: 0.0
+    transform_timeout: 0.0
+
+    # Heading corrections (none needed for this simulation; calibrated in
+    # Phase 1 by checking world +x/+y against GPS lat/lon changes).
+    magnetic_declination_radians: 0.0
+    yaw_offset: 0.0
+
+    # Keep map z on the ground plane.  The GPS altitude is not used for
+    # 2D navigation and the robot is a ground vehicle.
+    zero_altitude: true
+
+    # Do NOT broadcast utm/local_enu -> map: SLAM Toolbox owns map -> odom and
+    # we must not introduce a second map authority.
+    broadcast_cartesian_transform: false
+    broadcast_cartesian_transform_as_parent_frame: false
+
+    # mapToLL() in Humble 3.5.x still calls the UTM reverse path even in
+    # local-cartesian mode, so /toLL and gps/filtered are not reliable here.
+    # The mission only needs GPS -> map (/fromLL); map -> GPS is done offline
+    # with GeographicLib in the world generator.
+    publish_filtered_gps: false
+
+    # Manual datum: also removes the IMU requirement (navsat_transform
+    # synthesises its own datum orientation) and makes /fromLL deterministic.
+    wait_for_datum: true
+    use_odometry_yaw: false
+    use_local_cartesian: true
+    datum: [23.8103000, 90.4125000, 0.0]

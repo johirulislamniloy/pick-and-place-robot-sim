@@ -418,6 +418,17 @@ class MissionNode(Node):
             return None
         return (d[0], d[1])
 
+    def fresh_det_after(self, color, since, timeout=2.0):
+        """Wait for a camera detection received after wall time `since`."""
+        end = time.time() + timeout
+        while True:
+            d = self.det.get(color)
+            if d is not None and d[2] >= since:
+                return (d[0], d[1])
+            if time.time() >= end:
+                return None
+            self._ex.spin_once(timeout_sec=0.05)
+
     def box_in_base(self, color):
         d = self.fresh_det(color)
         bp = self.base_pose()
@@ -622,6 +633,75 @@ class MissionNode(Node):
                     f'ALIGN B GT box(base)=({gb[0]:+.3f},{gb[1]:+.3f}) '
                     f'dist={math.hypot(gb[0], gb[1]):.3f} '
                     f'(wanted ({target:.3f},0.000))')
+
+        # Closed-loop lateral correction using fresh camera detections only.
+        # These determine whether to move; GT (above/below) is diagnostic only.
+        lat_tol = 0.010
+        lat_safe = 0.015
+        max_corr = 3
+        max_step = 0.040
+        deadline = time.time() + 45.0
+
+        def measure_lat():
+            self.stop()
+            self.spin_for(0.35)
+            mark = time.time()
+            dd = self.fresh_det_after(color, mark, timeout=2.0)
+            bb = self.base_pose()
+            if dd is None or bb is None:
+                return None, None
+            ddx, ddy = dd[0] - bb[0], dd[1] - bb[1]
+            lat = -ddx * math.sin(bb[2]) + ddy * math.cos(bb[2])
+            return lat, bb
+
+        lat, bp = measure_lat()
+        if lat is None:
+            self.get_logger().error(
+                f'ALIGN_CORR({color}): no fresh detection after alignment')
+            return None
+        self.get_logger().info(
+            f'ALIGN_CORR({color}): initial lateral={lat:+.3f} m '
+            f'(tol={lat_tol:.3f}, safe={lat_safe:.3f})')
+        attempts = 0
+        while (abs(lat) > lat_tol and attempts < max_corr
+               and time.time() < deadline):
+            step = max(-max_step, min(max_step, lat))
+            tx = bp[0] - step * math.sin(bp[2])
+            ty = bp[1] + step * math.cos(bp[2])
+            attempts += 1
+            self.get_logger().info(
+                f'ALIGN_CORR({color}): attempt {attempts}/{max_corr} '
+                f'lateral={lat:+.3f} -> shift {step:+.3f} m')
+            self.goto_pose(tx, ty, tyaw, tol=0.005, timeout=12.0)
+            lat, bp = measure_lat()
+            if lat is None:
+                self.get_logger().error(
+                    f'ALIGN_CORR({color}): detection lost after '
+                    f'attempt {attempts}')
+                return None
+            self.get_logger().info(
+                f'ALIGN_CORR({color}): attempt {attempts} fresh lateral='
+                f'{lat:+.3f} m')
+        if self.verify:
+            gb = self.gt_box_in_base(color)
+            if gb:
+                self.get_logger().info(
+                    f'ALIGN_CORR({color}): GT diagnostic lateral='
+                    f'{gb[1]:+.3f} m')
+        if abs(lat) <= lat_tol:
+            status = 'ALIGNED'
+        elif abs(lat) <= lat_safe:
+            status = 'SAFE_PARTIAL'
+        else:
+            status = 'UNSAFE'
+        self.get_logger().info(
+            f'ALIGN_CORR({color}): final lateral={lat:+.3f} m '
+            f'attempts={attempts} status={status}')
+        if status == 'UNSAFE':
+            self.get_logger().error(
+                f'ALIGN_CORR({color}): alignment unsafe '
+                f'(|lateral|={abs(lat):.3f} > {lat_safe:.3f}); skipping grasp')
+            return None
         return (target, 0.0)
 
     def rotate_by(self, dtheta, timeout=25.0):

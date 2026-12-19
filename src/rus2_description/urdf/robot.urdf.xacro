@@ -229,6 +229,58 @@
   </gazebo>
 
   
+  <!-- ==================== Simulated GPS (NavSatFix) ====================
+       Mounted directly above the robot centre (x=0, y=0) so the reported
+       fix refers to the base origin, not an offset point.  This keeps the
+       GPS<->map transform exact without needing a lever-arm correction.
+       The sensor itself is a standard Gazebo Classic GPS; the ROS plugin
+       publishes sensor_msgs/NavSatFix on /gps/fix. -->
+  <link name="gps_link">
+    <visual>
+      <geometry><cylinder radius="0.02" length="0.02"/></geometry>
+      <material name="gps_mat"><color rgba="0.1 0.8 0.2 1"/></material>
+    </visual>
+  </link>
+  <joint name="gps_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="gps_link"/>
+    <origin xyz="0 0 ${base_height + 0.05}" rpy="0 0 0"/>
+  </joint>
+  <gazebo reference="gps_link">
+    <material>Gazebo/Green</material>
+    <sensor name="gps" type="gps">
+      <pose>0 0 0 0 0 0</pose>
+      <always_on>true</always_on>
+      <visualize>false</visualize>
+      <update_rate>5</update_rate>
+      <gps>
+        <position_sensing>
+          <horizontal>
+            <noise type="gaussian">
+              <mean>0.0</mean>
+              <!-- 2 cm 1-sigma (realistic for a low-cost receiver, and far
+                   below the 0.55 m rotation clearance used for planning). -->
+              <stddev>0.02</stddev>
+            </noise>
+          </horizontal>
+          <vertical>
+            <noise type="gaussian">
+              <mean>0.0</mean>
+              <stddev>0.05</stddev>
+            </noise>
+          </vertical>
+        </position_sensing>
+      </gps>
+      <plugin name="gps_plugin" filename="libgazebo_ros_gps_sensor.so">
+        <ros>
+          <remapping>~/out:=gps/fix</remapping>
+          <remapping>~/vel:=gps/vel</remapping>
+        </ros>
+        <frame_name>gps_link</frame_name>
+      </plugin>
+    </sensor>
+  </gazebo>
+
   <gazebo>
     <plugin name="diff_drive" filename="libgazebo_ros_diff_drive.so">
       <update_rate>50</update_rate>

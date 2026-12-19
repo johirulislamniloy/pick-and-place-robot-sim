@@ -2,6 +2,9 @@ build/
 install/
 log/
 
+# Per-run simulation logs (start_sim.sh)
+mission_logs/
+
 *.pyc
 __pycache__/
 

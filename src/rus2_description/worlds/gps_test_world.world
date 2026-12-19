@@ -1,0 +1,188 @@
+<?xml version="1.0"?>
+<sdf version="1.6">
+  <world name="gps_test_world">
+    <!-- Georeferenced world origin for the simulated GPS.
+         Goal: world +x = East, world +y = North, world +z = Up (ENU).
+         Measured with heading_deg=0: world +x produced WEST (-lon) and
+         world +y produced SOUTH (-lat), i.e. a clean 180 deg rotation.
+         heading_deg=180 corrects this (verified in Phase 1 calibration:
+         world point -> /gps/fix -> /fromLL error < 5 cm at every test point). -->
+    <spherical_coordinates>
+      <surface_model>EARTH_WGS84</surface_model>
+      <world_frame_orientation>ENU</world_frame_orientation>
+      <latitude_deg>23.8103000</latitude_deg>
+      <longitude_deg>90.4125000</longitude_deg>
+      <elevation>0</elevation>
+      <heading_deg>180</heading_deg>
+    </spherical_coordinates>
+
+    <physics type="ode">
+      <max_step_size>0.001</max_step_size>
+      <real_time_update_rate>1000</real_time_update_rate>
+      <ode>
+        <solver>
+          <type>quick</type>
+          <iters>500</iters>
+          <sor>1.3</sor>
+        </solver>
+      </ode>
+    </physics>
+
+
+    <plugin name="gazebo_ros_state" filename="libgazebo_ros_state.so">
+      <ros><namespace>/</namespace></ros>
+      <update_rate>1.0</update_rate>
+    </plugin>
+
+    <include><uri>model://ground_plane</uri></include>
+    <include><uri>model://sun</uri></include>
+
+    <!-- বাইরের দেয়াল (৮x৮ মিটার) -->
+    <model name="room_walls">
+      <static>true</static>
+      <link name="link">
+        <collision name="north_c">
+          <pose>0 4 0.25 0 0 0</pose>
+          <geometry><box><size>8.1 0.1 0.5</size></box></geometry>
+        </collision>
+        <visual name="north_v">
+          <pose>0 4 0.25 0 0 0</pose>
+          <geometry><box><size>8.1 0.1 0.5</size></box></geometry>
+        </visual>
+
+        <collision name="south_c">
+          <pose>0 -4 0.25 0 0 0</pose>
+          <geometry><box><size>8.1 0.1 0.5</size></box></geometry>
+        </collision>
+        <visual name="south_v">
+          <pose>0 -4 0.25 0 0 0</pose>
+          <geometry><box><size>8.1 0.1 0.5</size></box></geometry>
+        </visual>
+
+        <collision name="east_c">
+          <pose>4 0 0.25 0 0 0</pose>
+          <geometry><box><size>0.1 8.1 0.5</size></box></geometry>
+        </collision>
+        <visual name="east_v">
+          <pose>4 0 0.25 0 0 0</pose>
+          <geometry><box><size>0.1 8.1 0.5</size></box></geometry>
+        </visual>
+
+        <collision name="west_c">
+          <pose>-4 0 0.25 0 0 0</pose>
+          <geometry><box><size>0.1 8.1 0.5</size></box></geometry>
+        </collision>
+        <visual name="west_v">
+          <pose>-4 0 0.25 0 0 0</pose>
+          <geometry><box><size>0.1 8.1 0.5</size></box></geometry>
+        </visual>
+      </link>
+    </model>
+
+    <!-- ভেতরের বাধা (উঁচু, lidar ধরতে পারবে) -->
+    <model name="obstacle_1">
+      <static>true</static>
+      <pose>1.5 1.5 0.25 0 0 0</pose>
+      <link name="link">
+        <collision name="c"><geometry><box><size>0.6 0.6 0.5</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.6 0.6 0.5</size></box></geometry></visual>
+      </link>
+    </model>
+
+    <model name="obstacle_2">
+      <static>true</static>
+      <pose>-1.5 -2 0.25 0 0 0</pose>
+      <link name="link">
+        <collision name="c"><geometry><box><size>0.8 0.4 0.5</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.8 0.4 0.5</size></box></geometry></visual>
+      </link>
+    </model>
+
+    <model name="obstacle_3">
+      <static>true</static>
+      <pose>-2.5 1.8 0.25 0 0 0</pose>
+      <link name="link">
+        <collision name="c"><geometry><cylinder><radius>0.3</radius><length>0.5</length></cylinder></geometry></collision>
+        <visual name="v"><geometry><cylinder><radius>0.3</radius><length>0.5</length></cylinder></geometry></visual>
+      </link>
+    </model>
+
+    <model name="obstacle_4">
+      <static>true</static>
+      <pose>2.2 -2.5 0.25 0 0 0</pose>
+      <link name="link">
+        <collision name="c"><geometry><box><size>0.5 0.5 0.5</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.5 0.5 0.5</size></box></geometry></visual>
+      </link>
+    </model>
+
+    <!-- লাল বক্স -->
+    <model name="red_box">
+      <pose>1.5 -0.5 0.05 0 0 0</pose>
+      <allow_auto_disable>false</allow_auto_disable>
+      <link name="link">
+        <collision name="c">
+          <geometry><box><size>0.1 0.1 0.1</size></box></geometry>
+          <surface>
+            <friction><ode><mu>5.0</mu><mu2>5.0</mu2></ode></friction>
+            <contact>
+              <ode>
+                <kp>100000</kp>
+                <kd>100</kd>
+                <max_vel>0.01</max_vel>
+                <min_depth>0.001</min_depth>
+              </ode>
+            </contact>
+          </surface>
+        </collision>
+        <visual name="v">
+          <geometry><box><size>0.1 0.1 0.1</size></box></geometry>
+          <material><script>
+            <uri>file://media/materials/scripts/gazebo.material</uri>
+            <name>Gazebo/Red</name>
+          </script></material>
+        </visual>
+        <inertial>
+          <mass>0.05</mass>
+          <inertia><ixx>8.3e-5</ixx><iyy>8.3e-5</iyy><izz>8.3e-5</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia>
+        </inertial>
+      </link>
+    </model>
+
+    <!-- নীল বক্স -->
+    <model name="blue_box">
+      <pose>-1.0 1.0 0.05 0 0 0</pose>
+      <allow_auto_disable>false</allow_auto_disable>
+      <link name="link">
+        <collision name="c">
+          <geometry><box><size>0.1 0.1 0.1</size></box></geometry>
+          <surface>
+            <friction><ode><mu>5.0</mu><mu2>5.0</mu2></ode></friction>
+            <contact>
+              <ode>
+                <kp>100000</kp>
+                <kd>100</kd>
+                <max_vel>0.01</max_vel>
+                <min_depth>0.001</min_depth>
+              </ode>
+            </contact>
+          </surface>
+        </collision>
+        <visual name="v">
+          <geometry><box><size>0.1 0.1 0.1</size></box></geometry>
+          <material><script>
+            <uri>file://media/materials/scripts/gazebo.material</uri>
+            <name>Gazebo/Blue</name>
+          </script></material>
+        </visual>
+        <inertial>
+          <mass>0.05</mass>
+          <inertia><ixx>8.3e-5</ixx><iyy>8.3e-5</iyy><izz>8.3e-5</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia>
+        </inertial>
+      </link>
+    </model>
+    
+  </world>
+</sdf>
